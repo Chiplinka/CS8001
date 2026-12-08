@@ -1,3 +1,4 @@
+import json
 from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -7,7 +8,7 @@ import polars as pl
 import tyro
 
 from cs8001 import codeforces, codenet, decontam
-from cs8001.harness import check, compile_c
+from cs8001.harness import check, check_stdio, compile_c
 from cs8001.tasks import count_tokens, download_dataset, extract_x86, format_prompt, write_rows
 
 
@@ -116,6 +117,29 @@ def write_rl(max_prompt_tokens: int) -> None:
     write_rows(kept.select(task_id="document_id", prompt=format_prompt()), "data/rl/train.jsonl")
 
 
+def check_generated_tests(problem: dict) -> list[dict]:
+    path = Path("data/codenet/generated_tests", f"{problem['problem_id']}.jsonl")
+    tests = [{"input": test["input"].strip(), "output": test["output"]} for test in problem["test_cases"]]
+    path.write_text("".join(json.dumps(test) + "\n" for test in tests))
+    return [{"task_id": task_id, "tests": str(path)} for task_id, arm in zip(problem["task_id"], problem["arm_ref"])
+            if check_stdio(arm, tests).passed]
+
+
+def write_generated_tests(workers: int) -> None:
+    generated = download_dataset("ByteDance-Seed/Code-Contests-Plus", "96c850540fade31d384a25766461e0da6b08f5fc",
+                                 "ccplus_1x/*.parquet")
+    tasks = pl.read_ndjson("data/rl/training_set.jsonl").select("task_id").join(
+        pl.read_ndjson("data/codenet/train.jsonl").select("task_id", "arm_ref"), on="task_id", maintain_order="left"
+    ).group_by(problem_id=pl.col("task_id").str.split("/").list.get(1), maintain_order=True).agg("task_id", "arm_ref")
+    problems = tasks.join(
+        pl.scan_parquet(generated).filter(pl.col("id").is_in(tasks["problem_id"].implode()))
+        .select("id", "test_cases").collect(), left_on="problem_id", right_on="id", validate="1:1", maintain_order="left")
+    Path("data/codenet/generated_tests").mkdir(parents=True, exist_ok=True)
+    with ProcessPoolExecutor(workers // 2) as pool:
+        kept = [row for rows in pool.map(check_generated_tests, problems.iter_rows(named=True)) for row in rows]
+    write_rows(pl.DataFrame(kept), "data/codenet/generated_tests/index.jsonl")
+
+
 def run_step(output: str, step: Callable[..., None], *args: Any) -> None:
     if Path(output).exists():
         print(f"skip {step.__name__}: {output} exists")
@@ -140,6 +164,8 @@ def build_data(workers: int = 8, max_prompt_tokens: int = 16256, codenet_seed: s
     run_step("data/codeforces/decontam.parquet", decontam.find_copies, decontam.read_codeforces_items,
              "data/codeforces/decontam.parquet", workers)
     run_step("data/benchmarks/codeforces_val.jsonl", codeforces.write_tasks)
+    if Path("data/rl/training_set.jsonl").exists():
+        run_step("data/codenet/generated_tests/index.jsonl", write_generated_tests, workers)
 
 
 def main() -> None:

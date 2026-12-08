@@ -19,6 +19,10 @@ def reward_pass(completions: list[list[dict[str, str]]], task_id: list[str], **k
     return score_completions(completions, task_id)
 
 
+def reward_generated_tests(completions: list[list[dict[str, str]]], task_id: list[str], **kwargs) -> list[float]:
+    return score_completions(completions, task_id, generated_tests=True)
+
+
 def reward_random(completions: list[list[dict[str, str]]], task_id: list[str], trainer_state: TrainerState,
                   **kwargs) -> list[float]:
     rewards = score_completions(completions, task_id)
@@ -70,12 +74,13 @@ METHODS = {
     "grpo": (GRPOTrainer, reward_pass),
     "online_rft": (OnlineRFTTrainer, reward_pass),
     "random_reward": (GRPOTrainer, reward_random),
+    "generated_tests": (GRPOTrainer, reward_generated_tests),
 }
 
 
 @dataclass
 class MethodArguments:
-    method: Literal["grpo", "online_rft", "random_reward"]
+    method: Literal["grpo", "online_rft", "random_reward", "generated_tests"]
 
 
 def main() -> None:

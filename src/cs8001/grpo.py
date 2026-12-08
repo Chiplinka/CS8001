@@ -91,14 +91,6 @@ class OnlineRFTTrainer(GRPOTrainer):
         return output
 
 
-METHODS = {
-    "grpo": (GRPOTrainer, reward_pass),
-    "online_rft": (OnlineRFTTrainer, reward_pass),
-    "random_reward": (GRPOTrainer, reward_random),
-    "generated_tests": (GRPOTrainer, reward_generated_tests),
-}
-
-
 @dataclass
 class MethodArguments:
     """The `method` line of a config file."""
@@ -111,7 +103,15 @@ def main() -> None:
     parser = trl.TrlParser((MethodArguments, trl.GRPOConfig, trl.ModelConfig, trl.DatasetMixtureConfig))
     method_args, args, model_args, dataset_args = parser.parse_args_and_config()
     args.model_init_kwargs = {"dtype": model_args.dtype}
-    trainer_class, reward = METHODS[method_args.method]
+    match method_args.method:
+        case "grpo":
+            trainer_class, reward = GRPOTrainer, reward_pass
+        case "online_rft":
+            trainer_class, reward = OnlineRFTTrainer, reward_pass
+        case "random_reward":
+            trainer_class, reward = GRPOTrainer, reward_random
+        case "generated_tests":
+            trainer_class, reward = GRPOTrainer, reward_generated_tests
     trainer = trainer_class(model=model_args.model_name_or_path, reward_funcs=reward, args=args,
                             train_dataset=trl.get_dataset(dataset_args)["train"])
     trainer.train(resume_from_checkpoint=args.resume_from_checkpoint)

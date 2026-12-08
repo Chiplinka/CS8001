@@ -8,7 +8,7 @@ import tyro
 
 from cs8001 import codeforces, codenet, decontam
 from cs8001.harness import check, compile_c
-from cs8001.tasks import count_tokens, extract_x86, format_prompt, write_rows
+from cs8001.tasks import count_tokens, download_dataset, extract_x86, format_prompt, write_rows
 
 
 def format_completion() -> pl.Expr:
@@ -61,6 +61,15 @@ def write_mbpp() -> None:
     columns = ["task_id", "arm_ref", "driver", format_prompt().alias("prompt")]
     write_rows(kept.filter(~in_dev).select(columns), "data/mbpp/train.jsonl")
     write_rows(kept.filter(in_dev).select(columns), "data/mbpp/dev.jsonl")
+
+
+def write_humaneval() -> None:
+    tasks = (
+        pl.read_parquet(download_dataset("ahmedheakl/gg-bench-armv8-O2", "32a82dd9c54ffbe0270e228b3339e77928a39748"))
+        .join(decontam.read_humaneval_source(), on="file", validate="1:1", maintain_order="left")
+        .select("task_id", arm_ref="arm", driver="test", prompt=format_prompt())
+    )
+    write_rows(tasks, "data/benchmarks/humaneval.jsonl")
 
 
 def read_pairs(path: str) -> pl.DataFrame:
@@ -117,6 +126,7 @@ def run_step(output: str, step: Callable[..., None], *args: Any) -> None:
 def build_data(workers: int = 8, max_prompt_tokens: int = 16256, codenet_seed: str = "codenet-2026-11-07") -> None:
     run_step("data/mbpp/built.parquet", build_mbpp, workers)
     run_step("data/mbpp/dev.jsonl", write_mbpp)
+    run_step("data/benchmarks/humaneval.jsonl", write_humaneval)
     run_step("data/codenet/solutions.parquet", codenet.download, codenet_seed)
     run_step("data/benchmarks/codenet_test.jsonl", codenet.build, workers, max_prompt_tokens, codenet_seed)
     run_step("data/codenet/official_tests.parquet", codenet.download_official_tests)

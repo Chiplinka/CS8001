@@ -1,20 +1,26 @@
 """Compare GRPO with online RFT at each way of decoding."""
 
-from cs8001.charts.common import METHODS, draw_intervals, get_interval, get_rates, make_table, save_chart, subtract
-
-
-def compare(suffix: str = "", decoding: str = "sample16") -> dict[str, float]:
-    """Compute GRPO's pass rate minus online RFT's, with its confidence interval."""
-    grpo, rft = [get_rates([f"{run}{suffix}" for run in METHODS[method]], decoding=decoding)
-                 for method in ("GRPO", "Online RFT")]
-    return get_interval(subtract(grpo, rft))
+from cs8001.charts.common import Interval, draw_bars, get_rates, save_chart
 
 
 def main() -> None:
     """Print the table and draw the chart."""
-    table = make_table([{"decoding": "T = 1", **compare()}, {"decoding": "T = 0.2", **compare("_T0.2")},
-                        {"decoding": "Greedy", **compare("_T0")}, {"decoding": "Beam-8", **compare(decoding="beam8")}])
-    save_chart(draw_intervals(table, "decoding", "GRPO minus online RFT (points)"), "gap")
+    sampled = get_rates("codenet_val/grpo_seed*_368_sample16") - get_rates("codenet_val/online_rft_seed*_368_sample16")
+    cold = get_rates("codenet_val/grpo_seed*_368_T0.2_sample16") - get_rates("codenet_val/online_rft_seed*_368_T0.2_sample16")
+    greedy = get_rates("codenet_val/grpo_seed*_368_T0_sample16") - get_rates("codenet_val/online_rft_seed*_368_T0_sample16")
+    beam = get_rates("codenet_val/grpo_seed*_368_beam8") - get_rates("codenet_val/online_rft_seed*_368_beam8")
+    save_chart(
+        draw_bars(
+            "GRPO minus online RFT (points)",
+            [
+                Interval.from_rates(sampled, name="T = 1"),
+                Interval.from_rates(cold, name="T = 0.2"),
+                Interval.from_rates(greedy, name="Greedy"),
+                Interval.from_rates(beam, name="Beam-8"),
+            ],
+        ),
+        "gap",
+    )
 
 
 if __name__ == "__main__":

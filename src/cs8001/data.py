@@ -1,3 +1,5 @@
+"""Build all data with one command, `cs8001-build-data`. Steps whose output exists are skipped."""
+
 import json
 from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
@@ -13,19 +15,23 @@ from cs8001.tasks import count_tokens, download_dataset, extract_x86, format_pro
 
 
 def format_completion() -> pl.Expr:
+    """Write the `arm` column as the assistant's answer."""
     return pl.concat_list(pl.struct(role=pl.lit("assistant"), content=pl.format("```armasm\n{}\n```", "arm")))
 
 
 def fit_context(max_prompt_tokens: int) -> pl.Expr:
+    """Check that the prompt and the answer fit in the model's context."""
     return (count_tokens(format_prompt()) <= max_prompt_tokens) & (count_tokens(format_completion()) <= 16320)
 
 
 def find_definitions(text: pl.Expr) -> pl.Expr:
+    """Find the names of the functions that C code defines."""
     definition = r"(?m)^[A-Za-z_][\w \t\*]*?\b([A-Za-z_]\w*)\s*\([^;{)]*\)\s*\{"
     return text.str.extract_all(definition).list.eval(pl.element().str.extract(definition, 1))
 
 
 def build_mbpp_task(task: dict) -> dict:
+    """Compile an MBPP problem, and test its ARM version and an empty translation."""
     x86, arm = compile_c(task["code"], "x86"), compile_c(task["code"], "arm")
     return {"task_id": task["task_id"], "driver": task["driver"], "x86": x86, "arm_ref": arm,
             "ref_verdict": check(arm or "", task["driver"]).verdict,
@@ -33,6 +39,8 @@ def build_mbpp_task(task: dict) -> dict:
 
 
 def build_mbpp(workers: int) -> None:
+    """Build the MBPP tasks, each with a C driver that tests the translated function."""
+    # The driver and the translation both define the helper functions. Weak symbols let them link together
     shared = (
         find_definitions(pl.concat_str("func_dep", "func"))
         .list.set_intersection(find_definitions(pl.concat_str("func_dep", "test")))
@@ -53,7 +61,10 @@ def build_mbpp(workers: int) -> None:
 
 
 def write_mbpp() -> None:
+    """Split the MBPP tasks into training and validation."""
+    # The reference must pass, and an empty translation must fail to link
     mbpp = pl.read_parquet("data/mbpp/built.parquet").filter(ref_verdict="pass", neg_verdict="link_err")
+    # Some tasks have the same program, so split by program
     dev_x86 = mbpp["x86"].unique(maintain_order=True).sample(fraction=0.1, seed=0)
     in_dev = pl.col("x86").is_in(dev_x86.implode())
     # Near-copies of HumanEval-C problems
@@ -65,6 +76,7 @@ def write_mbpp() -> None:
 
 
 def write_humaneval() -> None:
+    """Write the HumanEval-C tasks from GG's benchmark."""
     tasks = (
         pl.read_parquet(download_dataset("ahmedheakl/gg-bench-armv8-O2", "32a82dd9c54ffbe0270e228b3339e77928a39748"))
         .join(decontam.read_humaneval_source(), on="file", validate="1:1", maintain_order="left")
@@ -74,16 +86,19 @@ def write_humaneval() -> None:
 
 
 def write_bringup() -> None:
+    """Write the BringUp tasks from GG's benchmark."""
     tasks = decontam.read_bringup().sort("file").select(task_id="file", prompt=format_prompt())
     write_rows(tasks, "data/benchmarks/bringup.jsonl")
 
 
 def read_pairs(path: str) -> pl.DataFrame:
+    """Read a task file as pairs of x86 and ARM assembly."""
     return pl.read_ndjson(path).select(source=pl.col("task_id").str.extract(r"^([^/]+)/"), document_id="task_id",
                                        x86=extract_x86(), arm="arm_ref")
 
 
 def write_sft(max_prompt_tokens: int) -> None:
+    """Write the SFT data: GG's pairs and CodeNet, without duplicates, copies and RL tasks."""
     fits = fit_context(max_prompt_tokens)
     conversation = {"prompt": format_prompt(), "completion": format_completion()}
     solutions = pl.scan_parquet("data/codenet/solutions.parquet").filter(split="sft_only")
@@ -93,6 +108,7 @@ def write_sft(max_prompt_tokens: int) -> None:
         .select("x86", "arm", source=pl.lit("codenet"), document_id=pl.format("codenet/{}/{}", "problem_id", "solution_id")),
         pl.scan_parquet(decontam.download_gg_pairs()).select("x86", "arm", source=pl.format("gg/{}", "source"), document_id="file"),
     ]
+    # A longer text cannot fit: 16320 tokens of at most 128 bytes each
     tokenizable = pl.max_horizontal(pl.col("x86", "arm").str.len_bytes()) <= 2_088_960
     keys = pl.concat([frame.filter(tokenizable).select("document_id", key=pl.col("x86").hash(), fits=fits)
                       .collect(engine="streaming").sort("document_id") for frame in sources])
@@ -114,7 +130,9 @@ def write_sft(max_prompt_tokens: int) -> None:
 
 
 def write_rl(max_prompt_tokens: int) -> None:
+    """Write the RL tasks, and the same tasks as training pairs for SFT on RL tasks."""
     tasks = pl.concat([read_pairs("data/mbpp/train.jsonl"), read_pairs("data/codenet/train.jsonl")])
+    # Each task is also one of the programs to look for, so ignore matches between the tasks themselves
     contaminated = pl.read_parquet("data/decontam/pairs.parquet").filter(
         "drop", ~pl.col("item_id").is_in(tasks["document_id"].implode()))["document_id"]
     kept = tasks.filter(~pl.col("document_id").is_in(contaminated.implode()), fit_context(max_prompt_tokens))
@@ -123,6 +141,7 @@ def write_rl(max_prompt_tokens: int) -> None:
 
 
 def check_generated_tests(problem: dict) -> list[dict]:
+    """Save a problem's generated tests, and keep the tasks whose reference program passes them."""
     path = Path("data/codenet/generated_tests", f"{problem['problem_id']}.jsonl")
     tests = [{"input": test["input"].strip(), "output": test["output"]} for test in problem["test_cases"]]
     path.write_text("".join(json.dumps(test) + "\n" for test in tests))
@@ -131,6 +150,7 @@ def check_generated_tests(problem: dict) -> list[dict]:
 
 
 def write_generated_tests(workers: int) -> None:
+    """Add the generated tests of Code-Contests-Plus to the tasks of the RL training set."""
     generated = download_dataset("ByteDance-Seed/Code-Contests-Plus", "96c850540fade31d384a25766461e0da6b08f5fc",
                                  "ccplus_1x/*.parquet")
     tasks = pl.read_ndjson("data/rl/training_set.jsonl").select("task_id").join(
@@ -146,6 +166,7 @@ def write_generated_tests(workers: int) -> None:
 
 
 def run_step(output: str, step: Callable[..., None], *args: Any) -> None:
+    """Run a step unless its output exists."""
     if Path(output).exists():
         print(f"skip {step.__name__}: {output} exists")
     else:
@@ -153,6 +174,7 @@ def run_step(output: str, step: Callable[..., None], *args: Any) -> None:
 
 
 def build_data(workers: int = 8, max_prompt_tokens: int = 16256, codenet_seed: str = "codenet-2026-11-07") -> None:
+    """Run every step in order. The generated tests need the RL training set, so they run the second time."""
     run_step("data/mbpp/built.parquet", build_mbpp, workers)
     run_step("data/mbpp/dev.jsonl", write_mbpp)
     run_step("data/benchmarks/humaneval.jsonl", write_humaneval)

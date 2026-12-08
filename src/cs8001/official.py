@@ -1,3 +1,5 @@
+"""Run the online judges' full tests and BringUp's own tests on the model outputs."""
+
 import re
 import shutil
 import subprocess
@@ -12,6 +14,7 @@ from cs8001.tasks import write_rows
 
 
 def run_tests(asm: str, tests: list[dict[str, str]]) -> str:
+    """Run one translation on the full tests, up to the first failure."""
     with tempfile.TemporaryDirectory(prefix="gg-official-") as tmp:
         work = Path(tmp).resolve()
         if failure := link(work, asm, []):
@@ -31,6 +34,7 @@ def run_tests(asm: str, tests: list[dict[str, str]]) -> str:
 
 
 def score_official(path: Path, tests: dict[str, list[dict[str, str]]]) -> pl.DataFrame:
+    """Run the full tests on the outputs that passed the sample tests. The others count as failures."""
     rows = pl.read_ndjson(path, infer_schema_length=None)
     rows = rows.with_columns(asm=pl.col("raw").str.extract(r"(?s)(?:.*```armasm\n)?(.*?)(?:```|$)", 1),
                              problem_id=pl.col("task_id").str.split("/").list.get(1),
@@ -46,6 +50,7 @@ def score_official(path: Path, tests: dict[str, list[dict[str, str]]]) -> pl.Dat
 
 
 def score_bringup(path: Path) -> pl.DataFrame:
+    """Run GG's BringUp Makefile on the translated programs."""
     source = Path("gg/eval/bringup-bench")
     generated = {row["task_id"].removesuffix(".s"): row["raw"].split("```armasm\n")[-1].split("```")[0]
                  for row in pl.read_ndjson(path).iter_rows(named=True)}
@@ -67,11 +72,13 @@ def score_bringup(path: Path) -> pl.DataFrame:
             if f"SUCCESS: {program}" not in text and f"FAILURE: {program}" not in text:
                 raise ValueError(f"{program}: the Makefile reported neither SUCCESS nor FAILURE")
             rows.append({"task_id": program, "passed": f"SUCCESS: {program}" in text})
+            # A program that timed out can keep running
             subprocess.run(["pkill", "-9", "-f", f"^\\./{re.escape(program)}\\.host"])
     return pl.DataFrame(rows)
 
 
 def main() -> None:
+    """Score every result file that has no full test results yet."""
     paths = ["data/codenet/official_tests.parquet", "data/codeforces/official_tests.parquet"]
     tests = dict(pl.concat([pl.read_parquet(path) for path in paths]).iter_rows())
     for path in sorted(Path("results").glob("*/*.jsonl")):

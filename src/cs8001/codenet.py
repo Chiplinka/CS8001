@@ -1,3 +1,5 @@
+"""Build the CodeNet tasks: accepted C solutions with the sample tests of their problems."""
+
 import json
 import re
 import time
@@ -17,6 +19,7 @@ sample_output = re.compile(r"sample output|output for (?:the )?sample|出力例|
 
 
 def parse_samples(statement: str) -> list[dict[str, str]] | None:
+    """Read the sample tests from a problem statement. Return None if inputs and outputs do not match up."""
     inputs, outputs, wanted = [], [], None
     for element in lxml.html.fragment_fromstring(statement, create_parent="div").iter(
         "h1", "h2", "h3", "h4", "h5", "h6", "pre"
@@ -33,6 +36,7 @@ def parse_samples(statement: str) -> list[dict[str, str]] | None:
 
 
 def download(seed: str) -> None:
+    """Download the programs and problems, and split the problems into train, validation and test."""
     codenet = download_dataset("iNeil77/CodeNet", "1e28cfa9f8eb2df763ad2514af11afd6e92dd07a", "C/*.parquet")
     metadata = download_dataset("Elfsong/codenet_metadata", "b0e26431ba12f23ce6a4e4baf50980407cedcf54")
     solutions = (
@@ -41,6 +45,7 @@ def download(seed: str) -> None:
         .select(problem_id="p_id", solution_id="s_id", aoj=pl.col("original_language") == "C", c="code")
         .collect()
         .sort("problem_id", "solution_id")
+        # Keep one of the solutions that differ only in whitespace
         .with_columns(key=pl.col("c").str.replace_all(r"\s+", ""))
         .unique(["problem_id", "key"], keep="first", maintain_order=True)
     )
@@ -53,6 +58,7 @@ def download(seed: str) -> None:
             parse_samples, return_dtype=pl.List(pl.Struct({"input": pl.String, "output": pl.String}))))
         .with_columns(
             group=group_by_tests("samples"),
+            # With fewer than two different outputs, a program that prints a constant would pass
             rl=(pl.col("samples").list.eval(pl.element().struct.field("output")).list.n_unique() >= 2).fill_null(False),
         )
         .sort("problem_id")
@@ -66,12 +72,14 @@ def download(seed: str) -> None:
 
 
 def build_solution(row: dict) -> list[dict]:
+    """Compile a solution to x86 and ARM, and check its ARM version on the sample tests."""
     x86, arm = compile_c(row["c"], "x86"), compile_c(row["c"], "arm")
     reference = check_stdio(arm, row["samples"]) if row["samples"] is not None and arm is not None else None
     return [{"solution_id": row["solution_id"], "x86": x86, "arm": arm, "ref_verdict": reference and reference.verdict}]
 
 
 def build(workers: int, max_prompt_tokens: int, seed: str) -> None:
+    """Build all solutions and write the tasks of each split."""
     samples = pl.read_parquet("data/codenet/problems.parquet", columns=["problem_id", "samples"])
     solutions = pl.read_parquet("data/codenet/solutions.parquet").join(samples, on="problem_id", validate="m:1")
     rows = solutions.with_columns(samples=pl.when(pl.col("split") != "sft_only").then("samples")).sort(
@@ -83,6 +91,7 @@ def build(workers: int, max_prompt_tokens: int, seed: str) -> None:
     tasks = (
         tasks.sort("problem_id", hash_ids(tasks["solution_id"], seed))
         .unique(["problem_id", "x86"], keep="first", maintain_order=True)
+        # Remove programs that appear under more than one problem
         .filter(~pl.col("x86").is_duplicated())
         .filter(pl.int_range(pl.len()).over("problem_id")
                 < pl.col("split").replace_strict({"train": 10, "val": 1, "test": 1}))
@@ -97,6 +106,7 @@ def build(workers: int, max_prompt_tokens: int, seed: str) -> None:
 
 
 def fetch(client: httpx.Client, path: str) -> str | None:
+    """Download a file from AOJ, or read it from disk if we already have it. Return None if AOJ does not have it."""
     saved = Path("data/codenet/aoj_cache", path)
     if not saved.exists():
         time.sleep(1.0)
@@ -110,12 +120,14 @@ def fetch(client: httpx.Client, path: str) -> str | None:
 
 
 def fetch_tests(client: httpx.Client, aoj_id: str) -> list[dict[str, str]] | None:
+    """Download all tests of an AOJ problem."""
     header = fetch(client, f"{aoj_id}/header")
     return header and [{"input": fetch(client, f"{aoj_id}/{case['serial']}/in"),
                         "output": fetch(client, f"{aoj_id}/{case['serial']}/out")} for case in json.loads(header)["headers"]]
 
 
 def download_official_tests() -> None:
+    """Download AOJ's full tests for the validation and test problems."""
     problems = pl.read_parquet("data/codenet/problems.parquet").filter("aoj", pl.col("split").is_in(["val", "test"]))
     rows = []
     with httpx.Client(headers={"User-Agent": "cs8001-research"}, timeout=120, follow_redirects=True,
@@ -125,6 +137,7 @@ def download_official_tests() -> None:
         aoj = pl.DataFrame(listed).select(aoj_id="id", title=pl.col("name").str.strip_chars())
         for problem in problems.join(aoj, on="title").sort("aoj_id").iter_rows(named=True):
             samples = json.loads(fetch(client, f"samples/{problem['aoj_id']}") or "[]")
+            # A title can match the wrong problem, so the sample input must match too
             if problem["sample_input"] in [case["in"].strip() for case in samples]:
                 rows.append({"problem_id": problem["problem_id"], "tests": fetch_tests(client, problem["aoj_id"])})
     schema = {"problem_id": pl.String, "tests": pl.List(pl.Struct({"input": pl.String, "output": pl.String}))}

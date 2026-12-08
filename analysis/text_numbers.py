@@ -1,3 +1,5 @@
+"""Compute the numbers quoted in the report's text."""
+
 from common import BEAM8, METHODS, get_interval, get_rates, make_table, subtract
 
 grpo, dapo, verl_grpo = [get_rates(METHODS[method]) for method in ("GRPO", "DAPO", "GRPO in verl")]

@@ -1,3 +1,8 @@
+"""Find copies of the evaluation programs in the training data, and check the search on copies that we plant.
+
+The search compares normalized assembly and C code by the sequences of 13 tokens (13-grams) that they share.
+"""
+
 import hashlib
 import itertools
 import random
@@ -35,6 +40,7 @@ c_keywords = frozenset([
 
 
 def split_functions(asm: str) -> dict[str, tuple[int, list[str]]]:
+    """Split x86 assembly into functions. Return the number of instructions and the tokens of each one."""
     lines: dict[str, list[str]] = {}
     name = None
     for line in asm.splitlines():
@@ -55,21 +61,25 @@ def split_functions(asm: str) -> dict[str, tuple[int, list[str]]]:
 
 
 def tokenize_c(code: str) -> list[str]:
+    """Split C code into tokens, replacing names, strings and characters, so that renaming does not hide a copy."""
     code = c_directive.sub(" ", c_comment.sub(" ", c_char.sub(" C ", c_string.sub(" S ", code))))
     return ["I" if (token[0].isalpha() or token[0] == "_") and token not in c_keywords else token
             for token in c_token.findall(code)]
 
 
 def hash_tokens(tokens: list[str]) -> int:
+    """Hash a list of tokens."""
     return int.from_bytes(hashlib.blake2b("\x1f".join(tokens).encode(), digest_size=8).digest())
 
 
 def hash_ngrams(tokens: list[str]) -> set[int]:
+    """Hash every sequence of 13 tokens."""
     size = 13
     return {hash_tokens(tokens[i:i + size]) for i in range(len(tokens) - size + 1)}
 
 
 def split_units(text: str, rule: str) -> list[list[str]]:
+    """Split a program into what we compare: functions for assembly, the whole file for C."""
     match rule:
         case "asm":
             return [tokens for _, tokens in split_functions(text).values()]
@@ -78,6 +88,7 @@ def split_units(text: str, rule: str) -> list[list[str]]:
 
 
 def count_frequency(documents: tuple[str, ...], ngrams: frozenset[int], rule: str) -> tuple[Counter, int]:
+    """Count in how many units each n-gram appears, and how many units there are."""
     counts: Counter = Counter()
     units = 0
     for text in documents:
@@ -89,6 +100,7 @@ def count_frequency(documents: tuple[str, ...], ngrams: frozenset[int], rule: st
 
 def find_overlaps(documents: tuple[tuple[str, str], ...], index: dict[int, list[str]], sizes: dict[str, int], rule: str,
                   required: dict[int, list[str]], needed: dict[str, int]) -> list[tuple[str, str, str, float]]:
+    """Find the evaluation programs that share code with each training document."""
     rows = []
     for document_id, text in documents:
         best: dict[str, float] = {}
@@ -98,8 +110,10 @@ def find_overlaps(documents: tuple[tuple[str, str], ...], index: dict[int, list[
             shared = Counter(key for ngram in hash_ngrams(tokens) & index.keys() for key in index[ngram])
             for key, count in shared.items():
                 item = key.split("::")[0]
+                # Score: the share of the evaluation program's rare n-grams that one function or file contains
                 best[item] = max(best.get(item, 0.0), count / sizes[key])
         rows += [(document_id, item, rule, score) for item, score in best.items() if score >= 0.2]
+        # Exact copy: the document has every function of the evaluation program
         matched = Counter(item for digest in digests & required.keys() for item in required[digest])
         rows += [(document_id, item, "exact", 1.0) for item, count in matched.items() if count == needed[item]]
     return rows
@@ -107,6 +121,7 @@ def find_overlaps(documents: tuple[tuple[str, str], ...], index: dict[int, list[
 
 def index_rare_ngrams(pool: ProcessPoolExecutor, ngrams: dict[str, set[int]], documents: dict[str, list[pl.DataFrame]],
                       rule: str) -> tuple[dict[str, int], dict[int, list[str]]]:
+    """Map each rare n-gram to the evaluation programs that contain it."""
     min_rare = {"asm": 20, "c": 10}
     frequency, units, universe = Counter(), 0, frozenset().union(*ngrams.values())
     for frames in documents.values():
@@ -115,10 +130,12 @@ def index_rare_ngrams(pool: ProcessPoolExecutor, ngrams: dict[str, set[int]], do
         for counts, seen in pool.map(partial(count_frequency, ngrams=universe, rule=rule), itertools.batched(sample, 20_000)):
             frequency.update(counts)
             units += seen
+    # N-grams in more than 0.1% of the units are boilerplate, so sharing them does not show a copy
     common = {ngram for ngram, count in frequency.items() if count > 0.001 * units}
     sizes, index = {}, {}
     for key, key_ngrams in ngrams.items():
         rare = key_ngrams - common
+        # A program with few rare n-grams would match by chance
         if len(rare) >= min_rare[rule]:
             sizes[key] = len(rare)
             for ngram in rare:
@@ -127,6 +144,7 @@ def index_rare_ngrams(pool: ProcessPoolExecutor, ngrams: dict[str, set[int]], do
 
 
 def read_mbpp_source() -> pl.DataFrame:
+    """Read the MBPP problems in C."""
     folder = download_dataset("LLM4Binary/decompile-eval", "b9271fae3c556e46948559f4176ffa6f8b4f9491", "mbpp/*.arrow")
     source = pl.concat([pl.read_ipc_stream(path) for path in sorted(folder.glob("*.arrow"))])
     return source.filter(language="c", opt="O0").sort("index").with_row_index("rank").with_columns(
@@ -134,20 +152,24 @@ def read_mbpp_source() -> pl.DataFrame:
 
 
 def read_humaneval_source() -> pl.DataFrame:
+    """Read the C code and tests of HumanEval-C."""
     number = pl.col("file").str.extract(r"problem(\d+)/").cast(pl.Int64)
     return pl.read_parquet(download_dataset("ahmedheakl/asmbench_source", "89bca97001851c2d4bc70cfffb5c8968783bbcb8")
                            ).with_columns(task_id=pl.format("humaneval/{}", number - 1))
 
 
 def read_bringup() -> pl.DataFrame:
+    """Read the BringUp programs in x86."""
     return pl.read_parquet(download_dataset("ahmedheakl/gg-bench-bringup-O2", "ae6623a3f86a0d33e20d83f84f4989ea9ce61410"))
 
 
 def download_gg_pairs() -> Path:
+    """Download GG's training pairs."""
     return download_dataset("ahmedheakl/gg-armv8-O2-instruct", "5c98f387f25cb4e0bec390e8f1c080e4a02414de")
 
 
 def read_stack() -> pl.DataFrame:
+    """Read the C files of The Stack that GG trained on."""
     folders = [
         download_dataset("ahmedheakl/the_stack_data_c_0", "a67c76bc0642046546f05507aa7eac0f1a08fefc"),
         download_dataset("ahmedheakl/the_stack_data_c_1", "c06a94e036a26dec50f9d975e2839aea0dea6939"),
@@ -157,6 +179,7 @@ def read_stack() -> pl.DataFrame:
 
 
 def read_items() -> pl.DataFrame:
+    """Read the x86 and C code of the programs to look for: the evaluation and RL tasks."""
     tasks = ["data/mbpp/dev.jsonl", "data/benchmarks/humaneval.jsonl", "data/codenet/val.jsonl", "data/codenet/test.jsonl",
              "data/mbpp/train.jsonl", "data/codenet/train.jsonl"]
     bringup = read_bringup().select(
@@ -177,10 +200,12 @@ def read_items() -> pl.DataFrame:
 
 
 def read_codeforces_items() -> pl.DataFrame:
+    """Read the x86 and C code of the Codeforces programs to look for."""
     return pl.read_ndjson("data/codeforces/candidates.jsonl").select(item_id="task_id", asm=extract_x86(), c="c")
 
 
 def read_documents() -> list[dict[str, list[pl.DataFrame]]]:
+    """Read the training documents to search, first as x86 and then as C."""
     gg_files = [pl.read_parquet(path, columns=["file", "x86"]).select(document_id="file", asm="x86")
                 for path in sorted(download_gg_pairs().glob("*.parquet"))]
     gg = pl.concat(gg_files)
@@ -200,6 +225,7 @@ def read_documents() -> list[dict[str, list[pl.DataFrame]]]:
 
 
 def read_planted() -> tuple[pl.DataFrame, pl.DataFrame]:
+    """Read the planted programs and their edited copies, without edits that left the assembly unchanged."""
     planted = pl.read_parquet("data/decontam/planted.parquet").drop_nulls("asm")
     originals = planted.filter(variant="exact").filter(pl.col("asm").map_elements(
         lambda asm: any(count >= 5 for count, _ in split_functions(asm).values()),
@@ -211,6 +237,7 @@ def read_planted() -> tuple[pl.DataFrame, pl.DataFrame]:
 
 
 def check_recall(pairs: pl.DataFrame, items: list[str], copies: pl.DataFrame) -> None:
+    """Stop if the search misses a program's own text or too many of the planted copies."""
     found = set(pairs.filter(pl.col("rule") == "exact", pl.col("document_id") == pl.format("self/{}", "item_id"))["item_id"])
     if missing := set(items) - found:
         raise ValueError(f"{len(missing)} items did not find themselves: {sorted(missing)[:10]}")
@@ -229,6 +256,7 @@ def check_recall(pairs: pl.DataFrame, items: list[str], copies: pl.DataFrame) ->
 
 
 def find_copies(read_real_items: Callable[[], pl.DataFrame], output: str, workers: int) -> None:
+    """Compare every training document with every evaluation program and write the pairs that overlap."""
     real = read_real_items()
     planted_items, planted_copies = read_planted()
     items = pl.concat([real, planted_items])
@@ -237,6 +265,7 @@ def find_copies(read_real_items: Callable[[], pl.DataFrame], output: str, worker
     ngrams, required, needed = {"asm": {}, "c": {}}, {}, Counter()
     for item, asm, code in items.iter_rows():
         functions = split_functions(asm)
+        # Short functions look alike, so n-grams need 30 instructions and exact matches need 5
         ngrams["asm"] |= {f"{item}::{name}": hash_ngrams(tokens) for name, (instructions, tokens) in functions.items()
                           if instructions >= 30}
         ngrams["c"][item] = hash_ngrams(tokenize_c(code))
@@ -244,6 +273,7 @@ def find_copies(read_real_items: Callable[[], pl.DataFrame], output: str, worker
                        if instructions >= 5}:
             required.setdefault(digest, []).append(item)
             needed[item] += 1
+    # Search the planted copies and the evaluation programs themselves too, to check that they are found
     checks = pl.concat([planted_copies, real.select("asm", "c", document_id=pl.format("self/{}", "item_id"))
                         .select("document_id", "asm", "c")])
     rows = []
@@ -264,6 +294,7 @@ def find_copies(read_real_items: Callable[[], pl.DataFrame], output: str, worker
 
 
 def download_anghabench() -> None:
+    """Download the C files of AnghaBench, the other source of GG's training pairs."""
     url = "https://codeload.github.com/brenocfg/AnghaBench/tar.gz/d8034ac8562b8c978376008f4b33df01b8887b19"
     with urllib.request.urlopen(url) as response, tarfile.open(fileobj=response, mode="r|gz") as archive:
         files = [{"file": f"AnghaBench/{member.name.split('/', 1)[1]}",
@@ -273,10 +304,12 @@ def download_anghabench() -> None:
 
 
 def find_next_code(tokens: list, i: int) -> int | None:
+    """Find the next token after `i` that is not whitespace."""
     return next((j for j in range(i + 1, len(tokens)) if tokens[j][1].strip()), None)
 
 
 def rename_symbols(tokens: list) -> list:
+    """Rename the functions that the file defines, except `main`, and its global variables."""
     names, brace, paren = set(), 0, 0
     for i, (kind, value) in enumerate(tokens):
         brace += (value == "{") - (value == "}")
@@ -300,11 +333,13 @@ def rename_symbols(tokens: list) -> list:
 
 
 def change_constants(tokens: list, rng: random.Random, rate: float) -> list:
+    """Add 1 to a random share of the integer constants."""
     return [(kind, str(int(value) + 1) if kind in Literal.Number.Integer and value.isdigit() and rng.random() < rate
              else value) for kind, value in tokens]
 
 
 def find_statement_ends(tokens: list) -> list[int]:
+    """Find the semicolons that end a statement inside a function."""
     found, brace, paren = [], 0, 0
     for i, (_, value) in enumerate(tokens):
         brace += (value == "{") - (value == "}")
@@ -315,6 +350,7 @@ def find_statement_ends(tokens: list) -> list[int]:
 
 
 def insert_statements(tokens: list, rng: random.Random, rate: float) -> list:
+    """Insert an extra statement after a random share of the statements."""
     chosen = {i for i in find_statement_ends(tokens) if rng.random() < rate}
     edited = [(Text, "static volatile int ggv;\n")]
     for i, token in enumerate(tokens):
@@ -325,6 +361,7 @@ def insert_statements(tokens: list, rng: random.Random, rate: float) -> list:
 
 
 def delete_statements(tokens: list, rng: random.Random, rate: float) -> list:
+    """Delete a random share of the simple statements."""
     removed: set[int] = set()
     previous = -1
     for end in find_statement_ends(tokens):
@@ -340,6 +377,7 @@ def delete_statements(tokens: list, rng: random.Random, rate: float) -> list:
 
 
 def widen_types(tokens: list) -> list:
+    """Change `int` to `long`, except in the return type of `main`."""
     edited = []
     for i, (kind, value) in enumerate(tokens):
         following = find_next_code(tokens, i)
@@ -349,6 +387,7 @@ def widen_types(tokens: list) -> list:
 
 
 def build_variants(code: str, seed: str) -> dict[str, tuple[str, str]]:
+    """Make edited copies of a program. Each one comes with the optimization flag to compile it with."""
     tokens = list(CLexer().get_tokens(code))
     make_rng = lambda name: random.Random(hashlib.sha256(f"{seed}/{name}".encode()).digest())
     join_text = lambda edited: "".join(value for _, value in edited)
@@ -363,11 +402,13 @@ def build_variants(code: str, seed: str) -> dict[str, tuple[str, str]]:
 
 
 def compile_copy(row: dict) -> dict:
+    """Compile one planted copy to x86."""
     row["asm"] = compile_c(row["c"], "x86", row["flag"])
     return row
 
 
 def plant(workers: int) -> None:
+    """Make edited copies of 240 training programs per source, to measure how many the search finds."""
     programs, seed = 240, 20261109
     train_ids = pl.read_ndjson("data/mbpp/train.jsonl")["task_id"]
     sources = {

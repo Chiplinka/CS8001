@@ -1,3 +1,5 @@
+"""Compare DAPO with SFT and GG on the test problems, HumanEval-C and BringUp."""
+
 import altair as alt
 
 from common import (COLORS, METHODS, draw_groups, draw_intervals, get_interval, get_percent, get_rates, make_table, save_chart,

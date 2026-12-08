@@ -1,3 +1,5 @@
+"""Build the Codeforces validation tasks: accepted C solutions with the official tests of their problems."""
+
 import re
 import resource
 import tempfile
@@ -12,6 +14,7 @@ mingw = re.compile(r"%I64|__int64|<windows\.h>|<conio\.h>")
 
 
 def download() -> None:
+    """Download problems with complete tests and up to 10 C solutions for each, and keep the validation half."""
     codeforces = download_dataset("open-r1/codeforces", "fbe3f6e903ee854eec2e69e9d96d0306cde59baf")
     submissions = download_dataset("open-r1/codeforces-submissions", "07e7bf31f284b0e90e02dfc7ab675d5821e1c068")
     seed = "codeforces-2026-11-22"
@@ -57,6 +60,7 @@ def download() -> None:
 
 
 def run_tests(asm: str, tests: list[dict[str, str]]) -> tuple[str, float]:
+    """Run a program on the tests. Return one letter per test (see `grade`) and the CPU time of the slowest one."""
     with tempfile.TemporaryDirectory(prefix="gg-cf-") as tmp:
         work = Path(tmp).resolve()
         if link(work, asm, []) is not None:
@@ -74,6 +78,7 @@ def run_tests(asm: str, tests: list[dict[str, str]]) -> tuple[str, float]:
 
 
 def build_problem(problem: dict) -> list[dict]:
+    """Compile a problem's solutions and run each one on all tests."""
     rows = []
     for rank, solution in enumerate(problem["solutions"]):
         x86, arm = compile_c(solution["c"], "x86"), compile_c(solution["c"], "arm")
@@ -84,14 +89,18 @@ def build_problem(problem: dict) -> list[dict]:
 
 
 def has_one_answer(solutions: list[dict], tests: int) -> bool:
+    """Check that a problem has one right output, by how many accepted solutions disagree with the tests."""
+    # Count solutions that ran every test, without code that only works on Windows
     finished = [solution["outcomes"] for solution in solutions
                 if solution["outcomes"] is not None and len(solution["outcomes"]) == tests
                 and set(solution["outcomes"]) <= set("PSKW") and not mingw.search(solution["c"])]
+    # These solutions were accepted, so a wrong output suggests that the problem has more than one right answer
     dissenting = sum("W" in outcomes for outcomes in finished)
     return dissenting < 2 or dissenting < 0.2 * len(finished)
 
 
 def build(workers: int) -> None:
+    """Pick one reference solution for each problem that has a single right output."""
     problems = pl.read_parquet("data/codeforces/problems.parquet")
     built = build_in_parts(problems, "data/codeforces/built", 50, build_problem, {
         "problem_id": pl.String, "rank": pl.Int64, "solution_id": pl.String, "c": pl.String, "x86": pl.String,
@@ -112,6 +121,7 @@ def build(workers: int) -> None:
 
 
 def write_tasks() -> None:
+    """Write the tasks whose program has no copy in the training data."""
     contaminated = pl.read_parquet("data/codeforces/decontam.parquet").filter("drop")["item_id"].unique()
     tasks = pl.read_ndjson("data/codeforces/candidates.jsonl").drop("c").sort("task_id").filter(
         ~pl.col("task_id").is_in(contaminated.implode()))

@@ -1,3 +1,5 @@
+"""Pass rates, confidence intervals and charts shared by the analysis scripts."""
+
 import random
 from pathlib import Path
 
@@ -31,6 +33,7 @@ BRINGUP_COPIES = ["qsort-demo", "donut", "spirograph", "fft-int", "knights-tour"
 
 
 def read_passes(run: str, benchmark: str, decoding: str) -> pl.DataFrame:
+    """Read whether each output passed: by the full tests where the problem has them, otherwise by its sample tests."""
     path = RESULTS / benchmark / f"{run}_{decoding}.jsonl"
     official_path = path.with_name(f"{path.stem}.official.jsonl")
     if benchmark == "bringup":
@@ -53,6 +56,7 @@ def read_passes(run: str, benchmark: str, decoding: str) -> pl.DataFrame:
 
 def get_rates(runs: list[str], benchmark: str = "codenet_val", decoding: str = "sample16",
               any_sample: bool = False) -> list[float]:
+    """Compute each task's pass rate, averaged over the runs. With `any_sample`, a task passes if any sample does."""
     score = pl.col("passed").any().cast(pl.Float64) if any_sample else pl.col("passed").mean()
     tables = [read_passes(run, benchmark, decoding).group_by("task_id").agg(score=score).sort("task_id") for run in runs]
     if any(not table["task_id"].equals(tables[0]["task_id"]) for table in tables):
@@ -61,21 +65,26 @@ def get_rates(runs: list[str], benchmark: str = "codenet_val", decoding: str = "
 
 
 def subtract(values: list[float], base: list[float]) -> list[float]:
+    """Subtract two methods task by task."""
     return [value - other for value, other in zip(values, base, strict=True)]
 
 
 def get_interval(values: list[float], digits: int = 1) -> dict[str, float]:
+    """Compute the mean over tasks and its 95% bootstrap confidence interval, in percent."""
     rng, count = random.Random(0), len(values)
+    # Resample the tasks with replacement. With paired differences, this is a paired bootstrap
     means = sorted(sum(values[rng.randrange(count)] for _ in range(count)) / count for _ in range(DRAWS))
     interval = {"mean": sum(values) / count, "low": means[int(0.025 * DRAWS)], "high": means[int(0.975 * DRAWS)]}
     return {key: round(100 * value, digits) for key, value in interval.items()}
 
 
 def get_percent(values: list[float]) -> float:
+    """Compute the mean over tasks in percent."""
     return round(100 * sum(values) / len(values), 1)
 
 
 def make_table(rows: list[dict]) -> pl.DataFrame:
+    """Make a table and print it in full."""
     table = pl.DataFrame(rows, infer_schema_length=None)
     with pl.Config(tbl_rows=-1, tbl_cols=-1, tbl_width_chars=200, fmt_str_lengths=50, tbl_hide_dataframe_shape=True):
         print(table)
@@ -83,11 +92,13 @@ def make_table(rows: list[dict]) -> pl.DataFrame:
 
 
 def scale_colors(methods: list[str]) -> alt.Scale:
+    """Give each method its color."""
     return alt.Scale(domain=methods, range=[COLORS[method] for method in methods])
 
 
 def draw_intervals(table: pl.DataFrame, rows: str, color: alt.Color, title: str, domain: list[float], prefix: str = "",
                    row_labels: bool = True) -> alt.LayerChart:
+    """Draw bars with confidence intervals."""
     mean, low, high = f"{prefix}mean", f"{prefix}low", f"{prefix}high"
     base = alt.Chart(table.drop_nulls(mean)).encode(
         y=alt.Y(f"{rows}:N", sort=None, title=None, scale=alt.Scale(domain=table[rows].to_list()),
@@ -105,6 +116,7 @@ def draw_intervals(table: pl.DataFrame, rows: str, color: alt.Color, title: str,
 
 def draw_groups(table: pl.DataFrame, rows: str, group: str, color: alt.Color, title: str, domain: list[float],
                 row_labels: bool = True, **encodings: alt.Opacity) -> alt.LayerChart:
+    """Draw grouped bars with their values."""
     base = alt.Chart(table).encode(
         x=alt.X("value:Q", title=title, scale=alt.Scale(domain=domain, nice=False)),
         y=alt.Y(f"{rows}:N", sort=None, title=None, scale=alt.Scale(domain=table[rows].unique(maintain_order=True).to_list()),
@@ -115,5 +127,6 @@ def draw_groups(table: pl.DataFrame, rows: str, group: str, color: alt.Color, ti
 
 
 def save_chart(chart: alt.TopLevelMixin, name: str) -> None:
+    """Save a chart as a PDF next to the scripts."""
     chart.configure_axis(labelLimit=0).configure_view(stroke=None).save(ANALYSIS / f"{name}.pdf")
     print(ANALYSIS / f"{name}.pdf")

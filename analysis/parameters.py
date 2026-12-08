@@ -1,3 +1,5 @@
+"""Plot the learning curves, the learning rates and the sampling temperatures."""
+
 import altair as alt
 
 from common import METHODS, get_interval, get_rates, make_table, save_chart, scale_colors

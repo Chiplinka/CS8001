@@ -1,3 +1,5 @@
+"""Build the RL training set from the tasks that the SFT model sometimes solves."""
+
 import json
 from pathlib import Path
 
@@ -7,6 +9,7 @@ from cs8001.evaluate import sample
 
 
 def write_fp16_model() -> None:
+    """Make a copy of the SFT model that loads in fp16. Its files are links, except the config."""
     model, fp16_model = Path("runs/sft_seed0"), Path("runs/sft_fp16")
     settings = json.loads(model.joinpath("config.json").read_text())
     fp16_model.mkdir(parents=True, exist_ok=True)
@@ -20,15 +23,18 @@ def write_fp16_model() -> None:
 
 
 def filter_tasks() -> None:
+    """Keep the tasks with both passing and failing samples, and write the files for TRL and verl."""
     size = 2944
     samples = pl.read_ndjson("runs/sft_samples.jsonl", infer_schema_length=None)
     passes = samples.group_by("task_id", "rank").agg(pass_rate=pl.col("passed").mean())
+    # If all samples of a task get the same reward, GRPO's advantages are 0 and the task teaches nothing
     mixed = passes.filter(pl.col("pass_rate").is_between(0, 1, closed="none")).sort("rank").head(size)
     if mixed.height < size:
         raise ValueError(f"only {mixed.height} tasks both pass and fail: the training set needs {size}")
     tasks = mixed.select("task_id").join(pl.read_ndjson("data/rl/train.jsonl"), on="task_id", validate="1:1", maintain_order="left")
     problem = pl.col("task_id").str.split("/").list.slice(0, 2).list.join("/")
     problems = tasks.group_by(problem=problem).len().sort("problem").sample(fraction=1.0, shuffle=True, seed=0)
+    # Choose whole problems, so that the two halves share none
     half = problems.filter(pl.col("len").cum_sum() <= size // 2)["problem"]
     tasks.filter(problem.is_in(half.implode())).write_ndjson("data/rl/training_set_half.jsonl")
     tasks.select(data_source=pl.lit("cs8001"), prompt="prompt",
@@ -38,6 +44,7 @@ def filter_tasks() -> None:
 
 
 def main() -> None:
+    """Sample 16 outputs per task from the SFT model, and choose the tasks."""
     if Path("data/rl/training_set.jsonl").exists():
         raise SystemExit("data/rl/training_set.jsonl exists")
     write_fp16_model()

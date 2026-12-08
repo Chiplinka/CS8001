@@ -1,3 +1,5 @@
+"""HTTP server that runs the tests on model outputs. Its verdicts are the reward in training."""
+
 import json
 import time
 from collections import Counter
@@ -14,6 +16,7 @@ from cs8001.harness import Result, check, check_stdio
 
 
 def read_tasks() -> pl.DataFrame:
+    """Read every task with its tests: a C test driver, or inputs with their expected outputs."""
     paths = ["data/mbpp/train.jsonl", "data/mbpp/dev.jsonl", "data/benchmarks/humaneval.jsonl", "data/codenet/train.jsonl",
              "data/codenet/val.jsonl", "data/codenet/test.jsonl", "data/codeforces/val.jsonl"]
     schema = {"task_id": pl.String, "driver": pl.String,
@@ -32,6 +35,7 @@ def read_tasks() -> pl.DataFrame:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Load the tasks and start the scoring processes when the server starts."""
     app.state.tasks = read_tasks()
     with ProcessPoolExecutor(8) as app.state.pool:
         yield
@@ -41,12 +45,15 @@ app = FastAPI(lifespan=lifespan)
 
 
 class Item(BaseModel):
+    """One model output to score."""
+
     task_id: str
     completion: str
     generated_tests: bool = False
 
 
 def check_item(asm: str, driver: str | None, tests: list[dict[str, str]] | None, extra_tests: str | None) -> Result:
+    """Run a task's own tests and, if they pass, the generated tests when asked for."""
     result = check(asm, driver) if driver is not None else check_stdio(asm, tests)
     if not result.passed or extra_tests is None:
         return result
@@ -56,11 +63,13 @@ def check_item(asm: str, driver: str | None, tests: list[dict[str, str]] | None,
 
 @app.post("/score")
 def score(items: list[Item]) -> list[Result]:
+    """Score a batch of model outputs, in the same order."""
     start = time.monotonic()
     batch = (
         pl.DataFrame([item.model_dump() for item in items],
                      schema={"task_id": pl.String, "completion": pl.String, "generated_tests": pl.Boolean})
         .join(app.state.tasks, on="task_id", how="left", maintain_order="left")
+        # The answer is the last ```armasm block, or the whole text if there is none
         .with_columns(asm=pl.col("completion").str.extract(r"(?s)(?:.*```armasm\n)?(.*?)(?:```|$)", 1))
     )
     if unknown := batch.filter(pl.col("driver").is_null() & pl.col("tests").is_null())["task_id"].to_list():
@@ -69,6 +78,7 @@ def score(items: list[Item]) -> list[Result]:
     results = list(app.state.pool.map(check_item, batch["asm"], batch["driver"], batch["tests"].to_list(), extra_tests))
     verdicts = dict(Counter(result.verdict for result in results))
     print(f"scored {len(items)} in {time.monotonic() - start:.1f} s: {verdicts}", flush=True)
+    # An error of our own must stop training, not count as a reward of 0
     if infra := [result.stderr for result in results if result.verdict == "infra_err"]:
         raise HTTPException(503, infra)
     return results

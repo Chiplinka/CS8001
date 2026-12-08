@@ -1,9 +1,12 @@
+"""Compare GRPO with online RFT at each way of decoding."""
+
 import altair as alt
 
 from common import METHODS, draw_intervals, get_interval, get_rates, make_table, save_chart, subtract
 
 
 def compare(suffix: str = "", decoding: str = "sample16") -> dict[str, float]:
+    """Compute GRPO's pass rate minus online RFT's, with its confidence interval."""
     grpo, rft = [get_rates([f"{run}{suffix}" for run in METHODS[method]], decoding=decoding)
                  for method in ("GRPO", "Online RFT")]
     return get_interval(subtract(grpo, rft))

@@ -1,9 +1,12 @@
+"""Train the runs of one or more config files, one after another."""
+
 import subprocess
 import sys
 from pathlib import Path
 
 
 def main() -> None:
+    """Start TRL or verl for each config, by its name. Finished runs are skipped."""
     if len(sys.argv) < 2:
         raise SystemExit("usage: cs8001-train CONFIG...")
     for argument in sys.argv[1:]:

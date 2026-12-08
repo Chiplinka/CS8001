@@ -1,3 +1,5 @@
+"""Compare every method with SFT on the validation problems."""
+
 import altair as alt
 import polars as pl
 

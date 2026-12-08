@@ -1,0 +1,29 @@
+# SFT on RL tasks: `cs8001-train configs/sft_on_rl_tasks_seed0.yaml`. From the SFT model, on the compiler's
+# output for every RL task; 2 epochs of 16 tasks per update (about 910 updates). The learning rate was
+# chosen from {5e-6, 1e-5, 2e-5} on validation pass@1. Otherwise as sft_seed0.yaml.
+
+model_name_or_path: runs/sft_seed0  # the model that GRPO starts from
+dtype: float32                          # fp32 master weights with bf16 autocast (`bf16`), as SFT
+
+dataset_name: data/sft/rl_tasks       # a local folder; its train.parquet is the split
+dataset_train_split: train
+
+learning_rate: 1.0e-5                   # the chosen value
+lr_scheduler_type: cosine
+warmup_steps: 0.1                       # a float < 1 is a ratio of total steps
+weight_decay: 0.0
+optim: adamw_torch
+max_grad_norm: 1.0
+num_train_epochs: 2
+max_length: 32768                       # 16,384 per side, as SFT: nothing is truncated
+per_device_train_batch_size: 1
+gradient_accumulation_steps: 16         # 16 tasks per update, as GRPO's 16 prompts per update
+
+bf16: true
+gradient_checkpointing: true
+
+seed: 0
+report_to: none
+output_dir: runs/sft_on_rl_tasks_seed0
+logging_steps: 10
+save_strategy: "no"                     # the final model only (trl sft saves it at the end); a ~1.5 h run restarts

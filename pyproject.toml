@@ -7,6 +7,8 @@ authors = [
     { name = "Sergei Pasynkov", email = "sergei.pasynkov@mbzuai.ac.ae" },
     { name = "Zayed Khaled Mohammed Al-Tamimi", email = "zayed.altamimi@mbzuai.ac.ae" },
 ]
+license = "Apache-2.0"
+license-files = ["LICENSE", "THIRD_PARTY_LICENSES"]
 requires-python = "==3.12.*"
 dependencies = [
     "httpx==0.28.1",

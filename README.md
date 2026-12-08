@@ -174,3 +174,13 @@ python analysis/gap.py            # GRPO against online RFT, by decoding
 python analysis/text_numbers.py   # numbers quoted in the text
 python analysis/test_split.py     # test split: DAPO against SFT and GG
 ```
+
+## License
+
+Copyright 2026 Enzo Shiraishi Nunes da Silva, Sergei Pasynkov and Zayed Khaled Mohammed Al-Tamimi.
+
+This project is licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE).
+
+It uses [Guaranteed Guess](https://github.com/ahmedheakl/Guaranteed-Guess), Copyright (c) 2025 Ahmed Heakl, licensed under the
+MIT License and included unmodified as the Git submodule `gg/`. See [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES). The datasets
+and models that the code downloads are subject to their own licenses.

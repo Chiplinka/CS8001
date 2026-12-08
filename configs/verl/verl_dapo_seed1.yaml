@@ -1,0 +1,10 @@
+# DAPO, seed 1
+defaults:
+  - verl_dapo_seed0
+  - _self_
+
+data:
+  seed: 1
+
+trainer:
+  default_local_dir: runs/verl_dapo_seed1

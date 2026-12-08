@@ -1,0 +1,13 @@
+# DAPO: GRPO in verl plus dynamic sampling, which replaces the groups whose samples all pass or all fail
+#   cs8001-train configs/verl/verl_dapo_seed0.yaml
+defaults:
+  - verl_grpo_seed0
+  - _self_
+
+algorithm:
+  filter_groups:
+    enable: true
+    metric: score
+
+trainer:
+  default_local_dir: runs/verl_dapo_seed0

@@ -164,15 +164,16 @@ cs8001-run-tests
 
 ## 9. VM: numbers and charts
 
-Each script prints its numbers, and all but `text_numbers.py` write a chart to `analysis/<name>.pdf`.
+Each script prints its numbers, and all but `text_numbers` write a chart to `charts/<name>.pdf`. The charts have the report's
+numbers, but not its styling.
 
 ```bash
-pip install -e ".[analysis]"
-python analysis/results.py        # Figure 3 and Table 1
-python analysis/parameters.py     # learning curves, learning rate and temperature
-python analysis/gap.py            # GRPO against online RFT, by decoding
-python analysis/text_numbers.py   # numbers quoted in the text
-python analysis/test_split.py     # test split: DAPO against SFT and GG
+pip install -e ".[charts]"
+python -m cs8001.charts.results        # Figure 3 and Table 1
+python -m cs8001.charts.parameters     # learning curves, learning rate and temperature
+python -m cs8001.charts.gap            # GRPO against online RFT, by decoding
+python -m cs8001.charts.text_numbers   # numbers quoted in the text
+python -m cs8001.charts.test_split     # test split: DAPO against SFT and GG
 ```
 
 ## Data and models

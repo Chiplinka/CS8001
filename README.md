@@ -175,6 +175,19 @@ python analysis/text_numbers.py   # numbers quoted in the text
 python analysis/test_split.py     # test split: DAPO against SFT and GG
 ```
 
+## Code from others
+
+`gg/` is the [Guaranteed Guess](https://github.com/ahmedheakl/Guaranteed-Guess) (GG) repository of Heakl et al., included as a
+Git submodule. We did not change it. From it we use:
+
+- **BringUp:** the programs, tests and Makefile in `gg/eval/bringup-bench`, which GG took from
+  [Bringup-Bench](https://github.com/toddmaustin/bringup-bench). `cs8001-run-tests` runs them, and the data step uses the
+  programs to remove copies from the training data.
+- **Prompt and beam search:** our code uses GG's prompt text and its beam size of 8.
+- **SFT settings:** `configs/sft_seed0.yaml` follows GG's training settings, and its comments mark what differs.
+
+We wrote the code in `src/` and `analysis/`. It uses the libraries listed in `pyproject.toml`.
+
 ## License
 
 Copyright 2026 Enzo Shiraishi Nunes da Silva, Sergei Pasynkov and Zayed Khaled Mohammed Al-Tamimi.

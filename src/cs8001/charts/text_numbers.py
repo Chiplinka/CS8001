@@ -1,12 +1,12 @@
 """Compute the numbers quoted in the report's text."""
 
-from cs8001.charts.common import BEAM8, METHODS, get_interval, get_rates, make_table, subtract
+from cs8001.charts.common import METHODS, get_interval, get_rates, make_table, subtract
 
 
 def main() -> None:
     """Print each number with its confidence interval."""
     grpo, dapo, verl_grpo = [get_rates(METHODS[method]) for method in ("GRPO", "DAPO", "GRPO in verl")]
-    beam8 = {method: get_rates(runs, decoding="beam8") for method, runs in BEAM8.items()}
+    beam8 = {method: get_rates(METHODS[method], decoding="beam8") for method in ("SFT", "GRPO", "DAPO", "Online RFT")}
     codeforces = {name: get_rates(runs, "codeforces_val", "beam8")
                   for name, runs in {"SFT": METHODS["SFT"], "GRPO": METHODS["GRPO"], "GG": ["gg"]}.items()}
     make_table([{"number": name, **get_interval(values)} for name, values in {

@@ -137,7 +137,7 @@ Beam search on validation (CodeNet and Codeforces):
 for benchmark in codenet_val codeforces_val; do
   cs8001-evaluate beam-search $benchmark ahmedheakl/gg-armv8-O2 runs/sft_seed0 \
     runs/{grpo,online_rft}_seed*/checkpoint-368 \
-    runs/verl_dapo_seed0/global_step_368/actor/huggingface
+    runs/verl_dapo_seed*/global_step_368/actor/huggingface
 done
 ```
 

@@ -18,8 +18,6 @@ METHODS = {
     "PPO": ["verl_ppo_seed0_460"],
     "GRPO on half the training set": ["half_training_set_seed0_184", "half_training_set_seed1_184"],
 }
-BEAM8 = {"SFT": METHODS["SFT"], "GRPO": METHODS["GRPO"], "DAPO": ["verl_dapo_seed0_368"],
-         "Online RFT": METHODS["Online RFT"]}
 
 
 def read_passes(run: str, benchmark: str, decoding: str) -> pl.DataFrame:

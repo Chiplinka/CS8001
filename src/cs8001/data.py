@@ -73,6 +73,11 @@ def write_humaneval() -> None:
     write_rows(tasks, "data/benchmarks/humaneval.jsonl")
 
 
+def write_bringup() -> None:
+    tasks = decontam.read_bringup().sort("file").select(task_id="file", prompt=format_prompt())
+    write_rows(tasks, "data/benchmarks/bringup.jsonl")
+
+
 def read_pairs(path: str) -> pl.DataFrame:
     return pl.read_ndjson(path).select(source=pl.col("task_id").str.extract(r"^([^/]+)/"), document_id="task_id",
                                        x86=extract_x86(), arm="arm_ref")
@@ -151,6 +156,7 @@ def build_data(workers: int = 8, max_prompt_tokens: int = 16256, codenet_seed: s
     run_step("data/mbpp/built.parquet", build_mbpp, workers)
     run_step("data/mbpp/dev.jsonl", write_mbpp)
     run_step("data/benchmarks/humaneval.jsonl", write_humaneval)
+    run_step("data/benchmarks/bringup.jsonl", write_bringup)
     run_step("data/codenet/solutions.parquet", codenet.download, codenet_seed)
     run_step("data/benchmarks/codenet_test.jsonl", codenet.build, workers, max_prompt_tokens, codenet_seed)
     run_step("data/codenet/official_tests.parquet", codenet.download_official_tests)

@@ -1,3 +1,6 @@
+import re
+import shutil
+import subprocess
 import tempfile
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -42,11 +45,37 @@ def score_official(path: Path, tests: dict[str, list[dict[str, str]]]) -> pl.Dat
         verdict=pl.col("official").fill_null("sample_fail"))
 
 
+def score_bringup(path: Path) -> pl.DataFrame:
+    source = Path("gg/eval/bringup-bench")
+    generated = {row["task_id"].removesuffix(".s"): row["raw"].split("```armasm\n")[-1].split("```")[0]
+                 for row in pl.read_ndjson(path).iter_rows(named=True)}
+    programs = re.search(r"^BMARKS = (.*)$", source.joinpath("Makefile").read_text(), re.M).group(1).split()
+    if set(generated) != set(programs):
+        raise ValueError(f"{path} and the bench differ: {sorted(set(generated) ^ set(programs))}")
+    rows = []
+    with tempfile.TemporaryDirectory() as tmp:
+        bench = Path(tmp, "bench")
+        shutil.copytree(source, bench)
+        for program, asm in generated.items():
+            bench.joinpath(program, f"{program}.s").write_text(asm)
+        for program in programs:
+            output = Path(tmp, f"{program}.log")
+            with output.open("w") as file:
+                subprocess.run(["make", "run-tests", "TARGET=host", f"TARGET_BMARKS={program}"], cwd=bench, stdout=file,
+                               stderr=subprocess.STDOUT)
+            text = output.read_text(errors="replace")
+            if f"SUCCESS: {program}" not in text and f"FAILURE: {program}" not in text:
+                raise ValueError(f"{program}: the Makefile reported neither SUCCESS nor FAILURE")
+            rows.append({"task_id": program, "passed": f"SUCCESS: {program}" in text})
+            subprocess.run(["pkill", "-9", "-f", f"^\\./{re.escape(program)}\\.host"])
+    return pl.DataFrame(rows)
+
+
 def main() -> None:
     paths = ["data/codenet/official_tests.parquet", "data/codeforces/official_tests.parquet"]
     tests = dict(pl.concat([pl.read_parquet(path) for path in paths]).iter_rows())
     for path in sorted(Path("results").glob("*/*.jsonl")):
         out = path.with_name(f"{path.stem}.official.jsonl")
-        if path.name.endswith(".official.jsonl") or path.parent.name in ("humaneval", "bringup") or out.exists():
+        if path.name.endswith(".official.jsonl") or path.parent.name == "humaneval" or out.exists():
             continue
-        write_rows(score_official(path, tests), out)
+        write_rows(score_bringup(path) if path.parent.name == "bringup" else score_official(path, tests), out)

@@ -22,6 +22,9 @@ cs8001-train = "cs8001.train:main"
 cs8001-evaluate = "cs8001.evaluate:main"
 cs8001-run-tests = "cs8001.official:main"
 
+[project.entry-points."verl.plugins"]   # verl imports this module, which registers our PPO trainer
+cs8001 = "cs8001.verl"
+
 [project.optional-dependencies]
 reward = [
     "fastapi==0.136.3",

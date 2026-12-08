@@ -1,0 +1,95 @@
+# PPO in verl, on top of verl's own ppo_trainer.yaml:
+#   cs8001-train configs/verl/verl_ppo_seed0.yaml
+defaults:
+  - ppo_trainer
+  - _self_
+
+data:
+  train_files: data/rl/training_set_verl.parquet
+  val_files: data/rl/training_set_verl.parquet   # verl needs one; validation is off below
+  seed: 0
+  train_batch_size: 16
+  max_prompt_length: 16384
+  max_response_length: 16384
+  filter_overlong_prompts: true
+  truncation: error
+
+algorithm:
+  adv_estimator: gae
+  use_kl_in_reward: false
+  gamma: 1.0
+  lam: 0.95                                      # for the advantages; decoupled_gae uses 1.0 for the critic's targets
+  norm_adv_by_std_in_grpo: true
+
+actor_rollout_ref:
+  model:
+    path: runs/sft_fp16
+    enable_gradient_checkpointing: true
+    use_remove_padding: true
+  actor:
+    optim:
+      lr: 1.0e-6
+      lr_warmup_steps: 10
+      lr_scheduler_type: constant
+      weight_decay: 0.0
+      clip_grad: 1.0
+    ppo_mini_batch_size: 16
+    ppo_micro_batch_size_per_gpu: 1
+    ppo_epochs: 1
+    use_kl_loss: false
+    loss_agg_mode: token-mean
+    clip_ratio_low: 0.2
+    clip_ratio_high: 0.2
+    clip_ratio_c: 1.0e+9                         # no dual clip
+    fsdp_config:
+      mixed_precision: {param_dtype: fp16, reduce_dtype: fp32, buffer_dtype: fp32}
+    checkpoint:
+      save_contents: [hf_model]
+  rollout:
+    name: vllm
+    dtype: float16
+    n: 8
+    temperature: 1.0
+    top_k: -1
+    top_p: 1.0
+    tensor_model_parallel_size: 1
+    gpu_memory_utilization: 0.3
+    max_model_len: 32768
+    log_prob_micro_batch_size_per_gpu: 1
+    checkpoint_engine:
+      update_weights_bucket_megabytes: 8192
+
+critic:
+  model:
+    path: runs/sft_fp16
+    enable_gradient_checkpointing: true
+    use_remove_padding: true
+  optim:
+    lr: 2.0e-6
+    weight_decay: 0.0
+    clip_grad: 1.0
+  ppo_mini_batch_size: 16
+  ppo_micro_batch_size_per_gpu: 1
+  fsdp:
+    mixed_precision: {param_dtype: fp16, reduce_dtype: fp32, buffer_dtype: fp32}
+  checkpoint:
+    save_contents: [hf_model]
+
+reward:
+  custom_reward_function:
+    path: pkg://cs8001.verl
+    name: compute_score
+
+trainer:
+  v1:
+    trainer_mode: decoupled_gae                  # DecoupledGAETrainer in src/cs8001/verl.py
+  critic_warmup: 93
+  total_training_steps: 460                      # 92 for the critic alone, then 368 for both
+  total_epochs: 3
+  save_freq: 92
+  test_freq: -1
+  val_before_train: false
+  n_gpus_per_node: 1
+  nnodes: 1
+  logger: [console]
+  default_local_dir: runs/verl_ppo_seed0

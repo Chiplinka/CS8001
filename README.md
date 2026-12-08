@@ -176,6 +176,16 @@ python -m cs8001.charts.text_numbers   # numbers quoted in the text
 python -m cs8001.charts.test_split     # Figure 3 and Table 2: DAPO against SFT and GG on the test sets
 ```
 
+## Packages
+
+The `pip install` previous commands install these, at the versions pinned in `pyproject.toml` using Python 3.12:
+- **Always:** `httpx`, `polars`, `pydantic`, `tyro`
+- **`data`:** `huggingface-hub`, `lxml`, `pygments`, `tokenizers`
+- **`reward`:** `fastapi`, `uvicorn`
+- **`train`:** `trl`, `vllm`, `liger-kernel`
+- **`verl`:** `verl`, `transferqueue`, `vllm`, `wheel`, then `flash-attn`
+- **`charts`:** `altair`, `vl-convert-python`
+
 ## Data and models
 
 The code downloads all data and models.

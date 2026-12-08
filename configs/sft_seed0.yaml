@@ -1,0 +1,50 @@
+# SFT on all clean pairs: `cs8001-train configs/sft_seed0.yaml`. GG's recipe and base model (the release's
+# training_args where they differ from the paper) with our data from `cs8001-build-data`.
+# Lines that differ from GG's recipe say so.
+
+# Model: GG's base
+model_name_or_path: Qwen/Qwen2.5-Coder-1.5B-Instruct
+model_revision: 2e1fd397ee46e1388853d2af2c993145b0f1098a
+dtype: float32                          # fp32 master weights with bf16 autocast (`bf16`), as GG's bf16 run
+
+# Data (differs): all clean pairs, 1,087,411 for training and 472 for validation. TRL puts the loss on the completion only
+# for this prompt-completion format, as LLaMA-Factory's default did for GG.
+dataset_name: data/sft/train             # a local folder: its train.parquet and test.parquet become the two splits
+dataset_train_split: train
+dataset_test_split: test
+
+# GG's release
+learning_rate: 2.0e-5
+lr_scheduler_type: cosine
+warmup_steps: 0.1                       # a float < 1 is a ratio of total steps (release: warmup_ratio 0.1)
+weight_decay: 0.0
+optim: adamw_torch_fused                # differs (speed study): the same AdamW update in fused kernels
+max_grad_norm: 1.0
+num_train_epochs: 2                     # 2 x ceil(1,087,411 / 192) = 11,328 updates
+max_length: 32768                       # differs from GG's 16k: 16,384 per side; nothing is truncated
+dataset_num_proc: 8                     # tokenizing 1.09M rows on one process took ~1 h with the GPU idle
+per_device_train_batch_size: 1          # one sequence of up to 32k tokens per micro-batch
+gradient_accumulation_steps: 192        # GG's effective batch (8 GPUs x 12 x 2)
+
+# Validation loss
+eval_strategy: steps
+eval_steps: 0.1                         # a float < 1 is a ratio of total steps
+per_device_eval_batch_size: 1
+
+# Precision and memory. Differs: Liger kernels. The runs checkpointed only rows over 16,384 tokens, which is faster
+# with the same gradients; plain `trl sft` checkpoints every row.
+bf16: true
+gradient_checkpointing: true
+use_liger_kernel: true                  # differs
+
+# Logs
+seed: 0
+report_to: none
+output_dir: runs/sft_seed0
+logging_steps: 10
+
+# Checkpoints: every 10% of the updates, with the validation pass, in full (optimizer and scheduler
+# state), so a crashed run can resume
+# with `trl sft --config configs/sft_seed0.yaml --resume_from_checkpoint true`; ~19 GB each, all 10 kept (~190 GB)
+save_strategy: steps
+save_steps: 0.1                         # a float < 1 is a ratio of total steps

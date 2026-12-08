@@ -1,9 +1,10 @@
+import random
 from dataclasses import dataclass
 from typing import Literal
 
 import torch
 import trl
-from transformers import set_seed
+from transformers import TrainerState, set_seed
 
 from cs8001.evaluate import post_scores
 
@@ -16,6 +17,18 @@ def score_completions(completions: list[list[dict[str, str]]], task_id: list[str
 
 def reward_pass(completions: list[list[dict[str, str]]], task_id: list[str], **kwargs) -> list[float]:
     return score_completions(completions, task_id)
+
+
+def reward_random(completions: list[list[dict[str, str]]], task_id: list[str], trainer_state: TrainerState,
+                  **kwargs) -> list[float]:
+    rewards = score_completions(completions, task_id)
+    starts = [position for position in range(len(task_id)) if position == 0 or task_id[position] != task_id[position - 1]]
+    groups = [rewards[start:end] for start, end in zip(starts, [*starts[1:], len(task_id)])]
+    if len({len(group) for group in groups}) != 1:
+        raise ValueError(f"groups of unequal size {sorted({len(group) for group in groups})}: a group was split")
+    for number, group in enumerate(groups):
+        random.Random(f"0:{trainer_state.global_step}:{number}").shuffle(group)
+    return [reward for group in groups for reward in group]
 
 
 class GRPOTrainer(trl.GRPOTrainer):
@@ -56,12 +69,13 @@ class OnlineRFTTrainer(GRPOTrainer):
 METHODS = {
     "grpo": (GRPOTrainer, reward_pass),
     "online_rft": (OnlineRFTTrainer, reward_pass),
+    "random_reward": (GRPOTrainer, reward_random),
 }
 
 
 @dataclass
 class MethodArguments:
-    method: Literal["grpo", "online_rft"]
+    method: Literal["grpo", "online_rft", "random_reward"]
 
 
 def main() -> None:

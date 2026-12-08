@@ -1,0 +1,16 @@
+# GRPO in verl: PPO's settings except the advantage, and no critic
+#   cs8001-train configs/verl/verl_grpo_seed0.yaml
+defaults:
+  - verl_ppo_seed0
+  - _self_
+
+algorithm:
+  adv_estimator: grpo
+
+trainer:
+  v1:
+    trainer_mode: sync
+  critic_warmup: 0
+  total_training_steps: 368
+  save_freq: 184
+  default_local_dir: runs/verl_grpo_seed0

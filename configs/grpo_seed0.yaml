@@ -1,0 +1,56 @@
+# GRPO, seed 0: `cs8001-train configs/grpo_seed0.yaml`. In TRL's format, plus `method`, which picks the trainer class
+# and the reward (METHODS in src/cs8001/grpo.py). Lines marked "differs" depart from TRL's or GG's defaults. The other
+# GRPO and online RFT files repeat these values without the comments, and their first line says what they change.
+method: grpo
+output_dir: runs/grpo_seed0
+seed: 0
+
+# Model
+model_name_or_path: runs/sft_fp16    # differs: the SFT model marked fp16, from `cs8001-build-training-set`
+dtype: float32                          # fp32 master weights with fp16 autocast (`fp16`)
+
+# Data
+datasets:
+  - path: json
+    data_files: data/rl/training_set.jsonl
+    columns: [prompt, task_id]
+
+# GRPO
+num_generations: 8
+loss_type: dapo                         # TRL default; normalizes over the global accumulated batch, so accumulation is exact
+beta: 0.0
+learning_rate: 1.0e-6                   # TRL GRPO default
+lr_scheduler_type: constant_with_warmup  # differs: constant, as in DAPO, so a run can continue from its final state
+warmup_steps: 10                        # differs: about a tenth of the then-planned 108-step run, kept as is at
+                                        # 368 steps rather than rescaled -- warmup guards the first updates, not a fraction
+max_steps: 368                          # differs: two epochs over the training set = 2 x 2944 // 16. The GRPO runs and
+                                        # online RFT's first run stopped at 184 and resumed from that full-state
+                                        # checkpoint, at the same constant LR
+per_device_train_batch_size: 1          # differs: sequences up to 32k tokens (8 ran out of memory at 4k). A memory probe
+                                        # ran two updates on the 16 longest prompts, no OOM,
+                                        # 1,172 s/step on that worst batch (an upper bound, not the run's rate)
+gradient_accumulation_steps: 128        # differs: still 16 prompts x 8 completions = 128 per update
+max_completion_length: 16384            # differs: the 16320-token limit on answers in src/cs8001/data.py + EOS margin; ~97% of CodeNet problems kept
+mask_truncated_completions: false       # differs: truncated completions stay in the update with reward 0 (GG paper §5.3)
+vllm_max_model_length: 32768            # differs: the base's max_position_embeddings; the 16256-token limit on prompts in src/cs8001/data.py leaves room for the template
+
+# Sampling, explicit so nothing comes from the checkpoint's generation_config.json; `sample` in src/cs8001/evaluate.py matches
+temperature: 1.0
+top_k: 0
+top_p: 1.0
+repetition_penalty: 1.0
+
+# Generation backend
+use_vllm: true
+vllm_mode: colocate
+
+# Precision and memory
+bf16: false                             # differs: fp16 here and in vLLM: in bf16 the trainer's and vLLM's
+fp16: true                              # log-probs drift apart with length (pilot: mean IS ratio 0.45-0.49 at ~8k tokens; fp16 1.01-1.02)
+gradient_checkpointing: true
+
+# Logs and checkpoints
+report_to: none
+logging_steps: 1
+log_completions: true
+save_steps: 46                          # differs: a quarter epoch, so steps 92, 184, 276 and 368 (Figure 4) are checkpoints

@@ -175,6 +175,35 @@ python analysis/text_numbers.py   # numbers quoted in the text
 python analysis/test_split.py     # test split: DAPO against SFT and GG
 ```
 
+## Data and models
+
+There is nothing to download by hand: `cs8001-build-data` downloads the data, and training and evaluation download the models.
+Every dataset is pinned to one version in the code, except the AOJ tests, which have no versions.
+
+Training and evaluation data:
+
+- **CodeNet:** programs from [iNeil77/CodeNet](https://huggingface.co/datasets/iNeil77/CodeNet), problems and sample tests from
+  [Elfsong/codenet_metadata](https://huggingface.co/datasets/Elfsong/codenet_metadata), and full tests from
+  [Aizu Online Judge (AOJ)](https://onlinejudge.u-aizu.ac.jp/).
+- **Codeforces:** problems and tests from [open-r1/codeforces](https://huggingface.co/datasets/open-r1/codeforces), and programs
+  from [open-r1/codeforces-submissions](https://huggingface.co/datasets/open-r1/codeforces-submissions).
+- **MBPP in C:** [LLM4Binary/decompile-eval](https://huggingface.co/datasets/LLM4Binary/decompile-eval).
+- **GG's training pairs:** [ahmedheakl/gg-armv8-O2-instruct](https://huggingface.co/datasets/ahmedheakl/gg-armv8-O2-instruct).
+- **Generated tests for the reward:**
+  [ByteDance-Seed/Code-Contests-Plus](https://huggingface.co/datasets/ByteDance-Seed/Code-Contests-Plus).
+- **HumanEval-C:** [ahmedheakl/gg-bench-armv8-O2](https://huggingface.co/datasets/ahmedheakl/gg-bench-armv8-O2), with C code and
+  tests from [ahmedheakl/asmbench_source](https://huggingface.co/datasets/ahmedheakl/asmbench_source).
+- **BringUp:** [ahmedheakl/gg-bench-bringup-O2](https://huggingface.co/datasets/ahmedheakl/gg-bench-bringup-O2).
+
+To remove copies of the evaluation programs from GG's training pairs, we also use the C code of those pairs. It comes from
+[AnghaBench](https://github.com/brenocfg/AnghaBench) and from GG's copy of The Stack, in three parts:
+[the_stack_data_c_0](https://huggingface.co/datasets/ahmedheakl/the_stack_data_c_0),
+[the_stack_data_c_1](https://huggingface.co/datasets/ahmedheakl/the_stack_data_c_1) and
+[the_stack_data_c_2](https://huggingface.co/datasets/ahmedheakl/the_stack_data_c_2).
+
+SFT starts from [Qwen/Qwen2.5-Coder-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct). We compare with
+GG's model, [ahmedheakl/gg-armv8-O2](https://huggingface.co/ahmedheakl/gg-armv8-O2).
+
 ## Code from others
 
 `gg/` is the [Guaranteed Guess](https://github.com/ahmedheakl/Guaranteed-Guess) (GG) repository of Heakl et al., included as a

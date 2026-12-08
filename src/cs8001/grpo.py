@@ -42,14 +42,26 @@ class GRPOTrainer(trl.GRPOTrainer):
         return torch.cat(logps), torch.cat(entropies) if entropies else None, None
 
 
+class OnlineRFTTrainer(GRPOTrainer):
+    def _calculate_rewards(self, inputs, prompts, completions, completion_ids_list):
+        self.rewards_per_func = super()._calculate_rewards(inputs, prompts, completions, completion_ids_list)
+        return self.rewards_per_func
+
+    def _generate_and_score_completions(self, inputs):
+        output = super()._generate_and_score_completions(inputs)
+        output["advantages"] = self.rewards_per_func[:, 0].clone()
+        return output
+
+
 METHODS = {
     "grpo": (GRPOTrainer, reward_pass),
+    "online_rft": (OnlineRFTTrainer, reward_pass),
 }
 
 
 @dataclass
 class MethodArguments:
-    method: Literal["grpo"]
+    method: Literal["grpo", "online_rft"]
 
 
 def main() -> None:

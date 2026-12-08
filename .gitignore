@@ -1,0 +1,14 @@
+# Environments and caches
+.venv/
+.cache/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.DS_Store
+.env
+# Data, models, runs and results are rebuilt by the code and never committed (large or licensed;
+# AOJ and Codeforces tests are evaluation only and must not be redistributed)
+data/
+runs/
+results/
+analysis/*.pdf

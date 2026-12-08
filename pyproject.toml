@@ -1,0 +1,57 @@
+[project]
+name = "cs8001"
+version = "0.1.0"
+description = "Full-parameter GRPO on Guaranteed Guess (x86 -> ARMv8 O2) with a test-based reward"
+authors = [
+    { name = "Enzo Shiraishi", email = "enzo.shiraishi@mbzuai.ac.ae" },
+    { name = "Sergei Pasynkov", email = "sergei.pasynkov@mbzuai.ac.ae" },
+    { name = "Zayed Khaled Mohammed Al-Tamimi", email = "zayed.altamimi@mbzuai.ac.ae" },
+]
+requires-python = "==3.12.*"
+dependencies = [
+    "httpx==0.28.1",
+    "polars==2.0.0",
+    "pydantic==2.14.1",
+    "tyro==1.0.17",
+]
+
+[project.scripts]
+cs8001-build-data = "cs8001.data:main"
+cs8001-build-training-set = "cs8001.training_set:main"
+cs8001-train = "cs8001.train:main"
+cs8001-evaluate = "cs8001.evaluate:main"
+cs8001-run-tests = "cs8001.official:main"
+
+[project.optional-dependencies]
+reward = [
+    "fastapi==0.136.3",
+    "uvicorn==0.54.0",
+]
+train = [
+    "liger-kernel==0.8.5",   # use_liger_kernel in configs/sft_seed0.yaml
+    "trl[vllm]==1.16.0",
+    "vllm==0.31.0",
+]
+verl = [   # in an environment of its own: verl pins transformers < 5.11, below the version that `train` installs
+    "verl[vllm]==0.9.0",
+    "transferqueue==0.1.8",   # verl 0.9.0's trainer imports it; pinned in its requirements.txt, missing from its PyPI metadata
+    "vllm==0.31.0",
+    "wheel==0.48.0",   # to build flash-attn
+]
+flash-attn = [   # after `verl`: its build imports torch and wheel
+    "flash-attn==2.8.3.post2",
+]
+data = [
+    "huggingface-hub==1.33.0",
+    "lxml==6.1.3",
+    "pygments==2.21.0",
+    "tokenizers==0.23.3",
+]
+analysis = [
+    "altair==6.3.0",
+    "vl-convert-python==1.9.0.post1",
+]
+
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
